@@ -97,7 +97,33 @@ app.post("/api/characters", upload.single("image"), (req, res) => {
     character
   });
 });
+// Update an existing character
+app.patch("/api/characters/:id", (req, res) => {
+  const characters = getCharacters();
 
+  const character = characters.find(
+    item => item.id === req.params.id
+  );
+
+  if (!character) {
+    return res.status(404).json({
+      error: "Character not found"
+    });
+  }
+
+  const { name, description, identityLock } = req.body;
+
+  if (name !== undefined) character.name = name;
+  if (description !== undefined) character.description = description;
+  if (identityLock !== undefined) character.identityLock = identityLock;
+
+  saveCharacters(characters);
+
+  res.json({
+    message: "Character updated successfully",
+    character
+  });
+});
 // Delete a character
 app.delete("/api/characters/:id", (req, res) => {
   const characters = getCharacters();
