@@ -1,19 +1,28 @@
+
 import express from "express";
 import cors from "cors";
 import multer from "multer";
 import fs from "fs";
+import path from "path";
+import { randomUUID } from "crypto";
 
 const app = express();
 
+// ======================================
+// APP CONFIGURATION
+// ======================================
+
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "10mb" }));
 
 const DATA_FILE = "characters.json";
 const LOCATIONS_FILE = "locations.json";
 const PROJECTS_FILE = "projects.json";
 const UPLOAD_DIR = "uploads";
 
-// INITIALIZE DATABASE FILES
+// ======================================
+// INITIALIZE DATABASE
+// ======================================
 
 for (const file of [
   DATA_FILE,
@@ -31,7 +40,9 @@ if (!fs.existsSync(UPLOAD_DIR)) {
 
 app.use("/uploads", express.static(UPLOAD_DIR));
 
+// ======================================
 // IMAGE UPLOAD CONFIGURATION
+// ======================================
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -39,11 +50,11 @@ const storage = multer.diskStorage({
   },
 
   filename: (req, file, cb) => {
-    const uniqueName =
-      Date.now() + "-" +
-      file.originalname.replace(/[^a-zA-Z0-9.-]/g, "_");
+    const extension = path.extname(file.originalname)
+      .toLowerCase()
+      .replace(/[^.a-z0-9]/g, "");
 
-    cb(null, uniqueName);
+    cb(null, randomUUID() + extension);
   }
 });
 
@@ -63,20 +74,36 @@ const upload = multer({
   }
 });
 
+// ======================================
 // DATABASE FUNCTIONS
+// ======================================
 
 function readData(file) {
-  return JSON.parse(fs.readFileSync(file, "utf8"));
+  const data = JSON.parse(
+    fs.readFileSync(file, "utf8")
+  );
+
+  if (!Array.isArray(data)) {
+    throw new Error(`Invalid database format: ${file}`);
+  }
+
+  return data;
 }
 
 function saveData(file, data) {
+  const temporaryFile = file + "." + randomUUID() + ".tmp";
+
   fs.writeFileSync(
-    file,
+    temporaryFile,
     JSON.stringify(data, null, 2)
   );
+
+  fs.renameSync(temporaryFile, file);
 }
 
+// ======================================
 // CHARACTERS DATABASE
+// ======================================
 
 function getCharacters() {
   return readData(DATA_FILE);
@@ -86,7 +113,9 @@ function saveCharacters(data) {
   saveData(DATA_FILE, data);
 }
 
+// ======================================
 // LOCATIONS DATABASE
+// ======================================
 
 function getLocations() {
   return readData(LOCATIONS_FILE);
@@ -96,7 +125,9 @@ function saveLocations(data) {
   saveData(LOCATIONS_FILE, data);
 }
 
+// ======================================
 // PROJECTS DATABASE
+// ======================================
 
 function getProjects() {
   return readData(PROJECTS_FILE);
@@ -106,18 +137,40 @@ function saveProjects(data) {
   saveData(PROJECTS_FILE, data);
 }
 
+// ======================================
+// HELPER FUNCTIONS
+// ======================================
+
+function normalize(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function projectExists(name) {
+  return getProjects().some(
+    item => normalize(item.name) === normalize(name)
+  );
+}
+
+function createId() {
+  return randomUUID();
+}
+
+// ======================================
 // HOME ROUTE
+// ======================================
 
 app.get("/", (req, res) => {
-  res.send("AB BOSS AI STATION Backend is running!");
+  res.send("AB BOSS Ai STATION Backend is running!");
 });
 
+// ======================================
 // HEALTH CHECK
+// ======================================
 
 app.get("/health", (req, res) => {
   res.json({
     status: "online",
-    app: "AB BOSS AI STATION"
+    app: "AB BOSS Ai STATION"
   });
 });
 
@@ -149,21 +202,17 @@ app.get("/api/projects/:id", (req, res) => {
   res.json(project);
 });
 
-// CREATE PROJECT WITH COVER IMAGE
+// CREATE PROJECT
 
 app.post(
   "/api/projects",
   upload.single("image"),
   (req, res) => {
 
-    const { name, description } = req.body;
+    const name = req.body.name?.trim();
+    const description = req.body.description?.trim();
 
-    if (
-      typeof name !== "string" ||
-      !name.trim() ||
-      typeof description !== "string" ||
-      !description.trim()
-    ) {
+    if (!name || !description) {
       return res.status(400).json({
         error: "Project name and description are required"
       });
@@ -172,8 +221,7 @@ app.post(
     const projects = getProjects();
 
     const exists = projects.some(
-      item =>
-        item.name.toLowerCase() === name.trim().toLowerCase()
+      item => normalize(item.name) === normalize(name)
     );
 
     if (exists) {
@@ -183,9 +231,9 @@ app.post(
     }
 
     const project = {
-      id: Date.now().toString(),
-      name: name.trim(),
-      description: description.trim(),
+      id: createId(),
+      name,
+      description,
 
       image: req.file
         ? `/uploads/${req.file.filename}`
@@ -204,7 +252,7 @@ app.post(
   }
 );
 
-// UPDATE PROJECT AND COVER IMAGE
+// UPDATE PROJECT
 
 app.patch(
   "/api/projects/:id",
@@ -226,10 +274,7 @@ app.patch(
     const { name, description } = req.body;
 
     if (name !== undefined) {
-      if (
-        typeof name !== "string" ||
-        !name.trim()
-      ) {
+      if (typeof name !== "string" || !name.trim()) {
         return res.status(400).json({
           error: "Project name cannot be empty"
         });
@@ -238,7 +283,7 @@ app.patch(
       const duplicate = projects.some(
         item =>
           item.id !== project.id &&
-          item.name.toLowerCase() === name.trim().toLowerCase()
+          normalize(item.name) === normalize(name)
       );
 
       if (duplicate) {
@@ -248,17 +293,17 @@ app.patch(
       }
 
       const oldName = project.name;
-      project.name = name.trim();
+      const newName = name.trim();
+
+      project.name = newName;
 
       // UPDATE LINKED CHARACTERS
 
       const characters = getCharacters();
 
       characters.forEach(item => {
-        if (
-          item.project?.toLowerCase() === oldName.toLowerCase()
-        ) {
-          item.project = project.name;
+        if (normalize(item.project) === normalize(oldName)) {
+          item.project = newName;
         }
       });
 
@@ -269,10 +314,8 @@ app.patch(
       const locations = getLocations();
 
       locations.forEach(item => {
-        if (
-          item.project?.toLowerCase() === oldName.toLowerCase()
-        ) {
-          item.project = project.name;
+        if (normalize(item.project) === normalize(oldName)) {
+          item.project = newName;
         }
       });
 
@@ -280,7 +323,13 @@ app.patch(
     }
 
     if (description !== undefined) {
-      project.description = description;
+      if (typeof description !== "string") {
+        return res.status(400).json({
+          error: "Invalid project description"
+        });
+      }
+
+      project.description = description.trim();
     }
 
     if (req.file) {
@@ -317,13 +366,11 @@ app.delete("/api/projects/:id", (req, res) => {
   const locations = getLocations();
 
   const hasCharacters = characters.some(
-    item =>
-      item.project?.toLowerCase() === project.name.toLowerCase()
+    item => normalize(item.project) === normalize(project.name)
   );
 
   const hasLocations = locations.some(
-    item =>
-      item.project?.toLowerCase() === project.name.toLowerCase()
+    item => normalize(item.project) === normalize(project.name)
   );
 
   if (hasCharacters || hasLocations) {
@@ -345,7 +392,7 @@ app.delete("/api/projects/:id", (req, res) => {
 // CHARACTERS API
 // ======================================
 
-// GET CHARACTERS
+// GET ALL CHARACTERS
 
 app.get("/api/characters", (req, res) => {
   const characters = getCharacters();
@@ -354,13 +401,30 @@ app.get("/api/characters", (req, res) => {
   if (project) {
     return res.json(
       characters.filter(
-        item =>
-          item.project?.toLowerCase() === project.toLowerCase()
+        item => normalize(item.project) === normalize(project)
       )
     );
   }
 
   res.json(characters);
+});
+
+// GET ONE CHARACTER
+
+app.get("/api/characters/:id", (req, res) => {
+  const characters = getCharacters();
+
+  const character = characters.find(
+    item => item.id === req.params.id
+  );
+
+  if (!character) {
+    return res.status(404).json({
+      error: "Character not found"
+    });
+  }
+
+  res.json(character);
 });
 
 // CREATE CHARACTER
@@ -373,24 +437,43 @@ app.post(
     const {
       name,
       description,
-      identityLock,
-      project
+      project,
+      species,
+      role,
+      appearance,
+      outfit,
+      identityLock
     } = req.body;
 
-    if (!name || !description) {
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      typeof project !== "string" ||
+      !project.trim()
+    ) {
       return res.status(400).json({
-        error: "Character name and description are required"
+        error: "Character name and project are required"
+      });
+    }
+
+    if (!projectExists(project)) {
+      return res.status(404).json({
+        error: "Project not found"
       });
     }
 
     const characters = getCharacters();
 
     const character = {
-      id: Date.now().toString(),
-      name,
-      description,
+      id: createId(),
+      name: name.trim(),
+      description: description || "",
+      project: project.trim(),
+      species: species || "",
+      role: role || "",
+      appearance: appearance || "",
+      outfit: outfit || "",
       identityLock: identityLock || "",
-      project: project || "",
 
       image: req.file
         ? `/uploads/${req.file.filename}`
@@ -411,38 +494,75 @@ app.post(
 
 // UPDATE CHARACTER
 
-app.patch("/api/characters/:id", (req, res) => {
-  const characters = getCharacters();
+app.patch(
+  "/api/characters/:id",
+  upload.single("image"),
+  (req, res) => {
 
-  const character = characters.find(
-    item => item.id === req.params.id
-  );
+    const characters = getCharacters();
 
-  if (!character) {
-    return res.status(404).json({
-      error: "Character not found"
+    const character = characters.find(
+      item => item.id === req.params.id
+    );
+
+    if (!character) {
+      return res.status(404).json({
+        error: "Character not found"
+      });
+    }
+
+    const {
+      name,
+      description,
+      project,
+      species,
+      role,
+      appearance,
+      outfit,
+      identityLock
+    } = req.body;
+
+    if (name !== undefined) {
+      if (typeof name !== "string" || !name.trim()) {
+        return res.status(400).json({
+          error: "Character name cannot be empty"
+        });
+      }
+
+      character.name = name.trim();
+    }
+
+    if (project !== undefined) {
+      if (!projectExists(project)) {
+        return res.status(404).json({
+          error: "Project not found"
+        });
+      }
+
+      character.project = project.trim();
+    }
+
+    if (description !== undefined) character.description = description;
+    if (species !== undefined) character.species = species;
+    if (role !== undefined) character.role = role;
+    if (appearance !== undefined) character.appearance = appearance;
+    if (outfit !== undefined) character.outfit = outfit;
+    if (identityLock !== undefined) character.identityLock = identityLock;
+
+    if (req.file) {
+      character.image = `/uploads/${req.file.filename}`;
+    }
+
+    character.updatedAt = new Date().toISOString();
+
+    saveCharacters(characters);
+
+    res.json({
+      message: "Character updated successfully",
+      character
     });
   }
-
-  const {
-    name,
-    description,
-    identityLock,
-    project
-  } = req.body;
-
-  if (name !== undefined) character.name = name;
-  if (description !== undefined) character.description = description;
-  if (identityLock !== undefined) character.identityLock = identityLock;
-  if (project !== undefined) character.project = project;
-
-  saveCharacters(characters);
-
-  res.json({
-    message: "Character updated successfully",
-    character
-  });
-});
+);
 
 // DELETE CHARACTER
 
@@ -470,7 +590,7 @@ app.delete("/api/characters/:id", (req, res) => {
 // LOCATIONS API
 // ======================================
 
-// GET LOCATIONS
+// GET ALL LOCATIONS
 
 app.get("/api/locations", (req, res) => {
   const locations = getLocations();
@@ -479,13 +599,30 @@ app.get("/api/locations", (req, res) => {
   if (project) {
     return res.json(
       locations.filter(
-        item =>
-          item.project?.toLowerCase() === project.toLowerCase()
+        item => normalize(item.project) === normalize(project)
       )
     );
   }
 
   res.json(locations);
+});
+
+// GET ONE LOCATION
+
+app.get("/api/locations/:id", (req, res) => {
+  const locations = getLocations();
+
+  const location = locations.find(
+    item => item.id === req.params.id
+  );
+
+  if (!location) {
+    return res.status(404).json({
+      error: "Location not found"
+    });
+  }
+
+  res.json(location);
 });
 
 // CREATE LOCATION
@@ -502,16 +639,26 @@ app.post(
       project
     } = req.body;
 
-    if (!name || !description || !project) {
+    if (
+      !name ||
+      !description ||
+      !project
+    ) {
       return res.status(400).json({
         error: "Location name, description and project are required"
+      });
+    }
+
+    if (!projectExists(project)) {
+      return res.status(404).json({
+        error: "Project not found"
       });
     }
 
     const locations = getLocations();
 
     const location = {
-      id: Date.now().toString(),
+      id: createId(),
       name,
       description,
       identityLock: identityLock || "",
@@ -536,38 +683,58 @@ app.post(
 
 // UPDATE LOCATION
 
-app.patch("/api/locations/:id", (req, res) => {
-  const locations = getLocations();
+app.patch(
+  "/api/locations/:id",
+  upload.single("image"),
+  (req, res) => {
 
-  const location = locations.find(
-    item => item.id === req.params.id
-  );
+    const locations = getLocations();
 
-  if (!location) {
-    return res.status(404).json({
-      error: "Location not found"
+    const location = locations.find(
+      item => item.id === req.params.id
+    );
+
+    if (!location) {
+      return res.status(404).json({
+        error: "Location not found"
+      });
+    }
+
+    const {
+      name,
+      description,
+      identityLock,
+      project
+    } = req.body;
+
+    if (name !== undefined) location.name = name;
+    if (description !== undefined) location.description = description;
+    if (identityLock !== undefined) location.identityLock = identityLock;
+
+    if (project !== undefined) {
+      if (!projectExists(project)) {
+        return res.status(404).json({
+          error: "Project not found"
+        });
+      }
+
+      location.project = project.trim();
+    }
+
+    if (req.file) {
+      location.image = `/uploads/${req.file.filename}`;
+    }
+
+    location.updatedAt = new Date().toISOString();
+
+    saveLocations(locations);
+
+    res.json({
+      message: "Location updated successfully",
+      location
     });
   }
-
-  const {
-    name,
-    description,
-    identityLock,
-    project
-  } = req.body;
-
-  if (name !== undefined) location.name = name;
-  if (description !== undefined) location.description = description;
-  if (identityLock !== undefined) location.identityLock = identityLock;
-  if (project !== undefined) location.project = project;
-
-  saveLocations(locations);
-
-  res.json({
-    message: "Location updated successfully",
-    location
-  });
-});
+);
 
 // DELETE LOCATION
 
@@ -592,12 +759,31 @@ app.delete("/api/locations/:id", (req, res) => {
 });
 
 // ======================================
+// NOT FOUND HANDLER
+// ======================================
+
+app.use((req, res) => {
+  res.status(404).json({
+    error: "API endpoint not found"
+  });
+});
+
+// ======================================
 // ERROR HANDLER
 // ======================================
 
 app.use((err, req, res, next) => {
-  res.status(400).json({
-    error: err.message
+
+  if (res.headersSent) {
+    return next(err);
+  }
+
+  const status = err instanceof multer.MulterError
+    ? err.code === "LIMIT_FILE_SIZE" ? 413 : 400
+    : 400;
+
+  res.status(status).json({
+    error: err.message || "Something went wrong"
   });
 });
 
@@ -608,6 +794,6 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+  console.log(`AB BOSS Ai STATION running on port ${PORT}`);
 });
-           
+                      
