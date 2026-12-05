@@ -18,6 +18,7 @@ app.use(express.json({ limit: "10mb" }));
 const DATA_FILE = "characters.json";
 const LOCATIONS_FILE = "locations.json";
 const PROJECTS_FILE = "projects.json";
+const SCENES_FILE = "scenes.json";
 const UPLOAD_DIR = "uploads";
 
 // ======================================
@@ -100,6 +101,17 @@ function saveData(file, data) {
 
   fs.renameSync(temporaryFile, file);
 }
+// ======================================
+// SCENES DATABASE
+// ======================================
+
+function getScenes() {
+  return readData(SCENES_FILE);
+}
+
+function saveScenes(data) {
+  saveData(SCENES_FILE, data);
+    }
 
 // ======================================
 // CHARACTERS DATABASE
@@ -347,7 +359,8 @@ app.patch(
   }
 );
 
-// DELETE PROJECT
+
+ // DELETE PROJECT
 
 app.delete("/api/projects/:id", (req, res) => {
   const projects = getProjects();
@@ -364,6 +377,7 @@ app.delete("/api/projects/:id", (req, res) => {
 
   const characters = getCharacters();
   const locations = getLocations();
+  const scenes = getScenes();
 
   const hasCharacters = characters.some(
     item => normalize(item.project) === normalize(project.name)
@@ -373,9 +387,13 @@ app.delete("/api/projects/:id", (req, res) => {
     item => normalize(item.project) === normalize(project.name)
   );
 
-  if (hasCharacters || hasLocations) {
+  const hasScenes = scenes.some(
+    item => normalize(item.project) === normalize(project.name)
+  );
+
+  if (hasCharacters || hasLocations || hasScenes) {
     return res.status(409).json({
-      error: "Cannot delete project while characters or locations are linked to it"
+      error: "Cannot delete project while characters, locations or scenes are linked to it"
     });
   }
 
@@ -387,6 +405,7 @@ app.delete("/api/projects/:id", (req, res) => {
     message: "Project deleted successfully"
   });
 });
+
 
 // ======================================
 // CHARACTERS API
@@ -736,6 +755,7 @@ app.patch(
   }
 );
 
+
 // DELETE LOCATION
 
 app.delete("/api/locations/:id", (req, res) => {
@@ -757,6 +777,182 @@ app.delete("/api/locations/:id", (req, res) => {
     message: "Location deleted successfully"
   });
 });
+
+ // GET ONE SCENE
+
+app.get("/api/scenes/:id", (req, res) => {
+  const scenes = getScenes();
+
+  const scene = scenes.find(
+    item => item.id === req.params.id
+  );
+
+  if (!scene) {
+    return res.status(404).json({
+      error: "Scene not found"
+    });
+  }
+
+  res.json(scene);
+});
+
+ // CREATE SCENE
+
+app.post("/api/scenes", (req, res) => {
+  const {
+    project,
+    episodeNumber,
+    sceneNumber,
+    title,
+    duration,
+    visual,
+    action,
+    dialogue,
+    sfx,
+    continuity
+  } = req.body;
+
+  if (
+    typeof project !== "string" ||
+    !project.trim() ||
+    !projectExists(project)
+  ) {
+    return res.status(400).json({
+      error: "Valid project is required"
+    });
+  }
+
+  const scene = {
+    id: createId(),
+    project: project.trim(),
+    episodeNumber: episodeNumber || "",
+    sceneNumber: sceneNumber || "",
+    title: title || "",
+    duration: duration || "",
+    visual: visual || "",
+    action: action || "",
+    dialogue: dialogue || "",
+    sfx: sfx || "",
+    continuity: continuity || "",
+    createdAt: new Date().toISOString()
+  };
+
+  const scenes = getScenes();
+  scenes.push(scene);
+  saveScenes(scenes);
+
+  res.status(201).json({
+    message: "Scene saved successfully",
+    scene
+  });
+});
+
+ // UPDATE SCENE
+
+app.patch("/api/scenes/:id", (req, res) => {
+  const scenes = getScenes();
+
+  const scene = scenes.find(
+    item => item.id === req.params.id
+  );
+
+  if (!scene) {
+    return res.status(404).json({
+      error: "Scene not found"
+    });
+  }
+
+  const {
+    project,
+    episodeNumber,
+    sceneNumber,
+    title,
+    duration,
+    visual,
+    action,
+    dialogue,
+    sfx,
+    continuity
+  } = req.body;
+
+  if (project !== undefined) {
+    if (
+      typeof project !== "string" ||
+      !project.trim() ||
+      !projectExists(project)
+    ) {
+      return res.status(400).json({
+        error: "Valid project is required"
+      });
+    }
+
+    scene.project = project.trim();
+  }
+
+  if (episodeNumber !== undefined) scene.episodeNumber = episodeNumber;
+  if (sceneNumber !== undefined) scene.sceneNumber = sceneNumber;
+  if (title !== undefined) scene.title = title;
+  if (duration !== undefined) scene.duration = duration;
+  if (visual !== undefined) scene.visual = visual;
+  if (action !== undefined) scene.action = action;
+  if (dialogue !== undefined) scene.dialogue = dialogue;
+  if (sfx !== undefined) scene.sfx = sfx;
+  if (continuity !== undefined) scene.continuity = continuity;
+
+  scene.updatedAt = new Date().toISOString();
+
+  saveScenes(scenes);
+
+  res.json({
+    message: "Scene updated successfully",
+    scene
+  });
+}); 
+ 
+ // DELETE SCENE
+
+app.delete("/api/scenes/:id", (req, res) => {
+  const scenes = getScenes();
+
+  const updated = scenes.filter(
+    item => item.id !== req.params.id
+  );
+
+  if (updated.length === scenes.length) {
+    return res.status(404).json({
+      error: "Scene not found"
+    });
+  }
+
+  saveScenes(updated);
+
+  res.json({
+    message: "Scene deleted successfully"
+  });
+});
+  
+
+// ======================================
+// SCENES API
+// ======================================
+
+// GET ALL SCENES
+
+app.get("/api/scenes", (req, res) => {
+  const scenes = getScenes();
+  const { project } = req.query;
+
+  if (project) {
+    return res.json(
+      scenes.filter(
+        item => normalize(item.project) === normalize(project)
+      )
+    );
+  }
+
+  res.json(scenes);
+});
+      
 
 // ======================================
 // NOT FOUND HANDLER
