@@ -21,18 +21,19 @@ const DATA_FILE = path.join(BASE_DIR, "characters.json");
 const LOCATIONS_FILE = path.join(BASE_DIR, "locations.json");
 const PROJECTS_FILE = path.join(BASE_DIR, "projects.json");
 const SCENES_FILE = path.join(BASE_DIR, "scenes.json");
+const EPISODES_FILE = path.join(BASE_DIR, "episodes.json");
 const UPLOAD_DIR = path.join(BASE_DIR, "uploads");
-
 // ======================================
 // INITIALIZE DATABASE
 // ======================================
-
 for (const file of [
   DATA_FILE,
   LOCATIONS_FILE,
   PROJECTS_FILE,
-  SCENES_FILE
+  SCENES_FILE,
+  EPISODES_FILE
 ]) {
+
   if (!fs.existsSync(file)) {
     fs.writeFileSync(file, "[]");
   }
@@ -104,6 +105,17 @@ function saveData(file, data) {
 
   fs.renameSync(temporaryFile, file);
 }
+// ======================================
+// EPISODES DATABASE
+// ======================================
+
+function getEpisodes() {
+  return readData(EPISODES_FILE);
+}
+
+function saveEpisodes(data) {
+  saveData(EPISODES_FILE, data);
+    }
 // ======================================
 // SCENES DATABASE
 // ======================================
@@ -955,7 +967,200 @@ app.get("/api/scenes", (req, res) => {
 
   res.json(scenes);
 });
-      
+// ======================================
+// EPISODES API
+// ======================================
+
+// GET ALL EPISODES
+
+app.get("/api/episodes", (req, res) => {
+  let episodes = getEpisodes();
+
+  if (req.query.project) {
+    episodes = episodes.filter(
+      item => normalize(item.project) === normalize(req.query.project)
+    );
+  }
+
+  if (req.query.seasonNumber) {
+    episodes = episodes.filter(
+      item => String(item.seasonNumber) === String(req.query.seasonNumber)
+    );
+  }
+
+  res.json(episodes);
+});
+
+// GET SINGLE EPISODE
+
+app.get("/api/episodes/:id", (req, res) => {
+  const episode = getEpisodes().find(
+    item => item.id === req.params.id
+  );
+
+  if (!episode) {
+    return res.status(404).json({
+      error: "Episode not found"
+    });
+  }
+
+  res.json(episode);
+});
+
+// CREATE EPISODE
+
+app.post("/api/episodes", (req, res) => {
+  const {
+    project,
+    seasonNumber,
+    episodeNumber,
+    title,
+    description
+  } = req.body;
+
+  if (!project || !projectExists(project)) {
+    return res.status(400).json({
+      error: "Valid project is required"
+    });
+  }
+
+  if (!seasonNumber || !episodeNumber || !title) {
+    return res.status(400).json({
+      error: "Season number, episode number and title are required"
+    });
+  }
+
+  const episodes = getEpisodes();
+
+  const duplicate = episodes.some(
+    item =>
+      normalize(item.project) === normalize(project) &&
+      String(item.seasonNumber) === String(seasonNumber) &&
+      String(item.episodeNumber) === String(episodeNumber)
+  );
+
+  if (duplicate) {
+    return res.status(409).json({
+      error: "Episode already exists in this season"
+    });
+  }
+
+  const episode = {
+    id: createId(),
+    project: project.trim(),
+    seasonNumber: String(seasonNumber),
+    episodeNumber: String(episodeNumber),
+    title: title.trim(),
+    description: description || "",
+    createdAt: new Date().toISOString()
+  };
+
+  episodes.push(episode);
+  saveEpisodes(episodes);
+
+  res.status(201).json({
+    message: "Episode saved successfully",
+    episode
+  });
+});
+
+// UPDATE EPISODE
+
+app.patch("/api/episodes/:id", (req, res) => {
+  const episodes = getEpisodes();
+
+  const index = episodes.findIndex(
+    item => item.id === req.params.id
+  );
+
+  if (index === -1) {
+    return res.status(404).json({
+      error: "Episode not found"
+    });
+  }
+
+  const {
+    seasonNumber,
+    episodeNumber,
+    title,
+    description
+  } = req.body;
+
+  const updated = {
+    ...episodes[index],
+    ...(seasonNumber !== undefined && {
+      seasonNumber: String(seasonNumber)
+    }),
+    ...(episodeNumber !== undefined && {
+      episodeNumber: String(episodeNumber)
+    }),
+    ...(title !== undefined && {
+      title: String(title).trim()
+    }),
+    ...(description !== undefined && {
+      description: String(description)
+    }),
+    updatedAt: new Date().toISOString()
+  };
+
+  if (
+    !updated.seasonNumber ||
+    !updated.episodeNumber ||
+    !updated.title
+  ) {
+    return res.status(400).json({
+      error: "Season number, episode number and title are required"
+    });
+  }
+
+  const duplicate = episodes.some(
+    (item, i) =>
+      i !== index &&
+      normalize(item.project) === normalize(updated.project) &&
+      String(item.seasonNumber) === String(updated.seasonNumber) &&
+      String(item.episodeNumber) === String(updated.episodeNumber)
+  );
+
+  if (duplicate) {
+    return res.status(409).json({
+      error: "Episode already exists in this season"
+    });
+  }
+
+  episodes[index] = updated;
+  saveEpisodes(episodes);
+
+  res.json({
+    message: "Episode updated successfully",
+    episode: updated
+  });
+});
+
+// DELETE EPISODE
+
+app.delete("/api/episodes/:id", (req, res) => {
+  const episodes = getEpisodes();
+
+  const episode = episodes.find(
+    item => item.id === req.params.id
+  );
+
+  if (!episode) {
+    return res.status(404).json({
+      error: "Episode not found"
+    });
+  }
+
+  const remaining = episodes.filter(
+    item => item.id !== req.params.id
+  );
+
+  saveEpisodes(remaining);
+
+  res.json({
+    message: "Episode deleted successfully"
+  });
+});
 
 // ======================================
 // NOT FOUND HANDLER
