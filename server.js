@@ -10,6 +10,18 @@ import { createClient } from "@supabase/supabase-js";
 const app = express();
 
 const BASE_DIR = process.cwd();
+// ======================================
+// SUPABASE CONNECTION
+// ======================================
+
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
+
+if (!supabaseUrl || !supabaseSecretKey) {
+  throw new Error("Missing Supabase environment variables");
+}
+
+const supabase = createClient(supabaseUrl, supabaseSecretKey);
 
 // ======================================
 // APP CONFIGURATION
