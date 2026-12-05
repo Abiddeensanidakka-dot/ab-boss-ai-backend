@@ -8,6 +8,8 @@ import { randomUUID } from "crypto";
 
 const app = express();
 
+const BASE_DIR = process.cwd();
+
 // ======================================
 // APP CONFIGURATION
 // ======================================
@@ -15,11 +17,11 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: "10mb" }));
 
-const DATA_FILE = "characters.json";
-const LOCATIONS_FILE = "locations.json";
-const PROJECTS_FILE = "projects.json";
-const SCENES_FILE = "scenes.json";
-const UPLOAD_DIR = "uploads";
+const DATA_FILE = path.join(BASE_DIR, "characters.json");
+const LOCATIONS_FILE = path.join(BASE_DIR, "locations.json");
+const PROJECTS_FILE = path.join(BASE_DIR, "projects.json");
+const SCENES_FILE = path.join(BASE_DIR, "scenes.json");
+const UPLOAD_DIR = path.join(BASE_DIR, "uploads");
 
 // ======================================
 // INITIALIZE DATABASE
@@ -28,7 +30,8 @@ const UPLOAD_DIR = "uploads";
 for (const file of [
   DATA_FILE,
   LOCATIONS_FILE,
-  PROJECTS_FILE
+  PROJECTS_FILE,
+  SCENES_FILE
 ]) {
   if (!fs.existsSync(file)) {
     fs.writeFileSync(file, "[]");
